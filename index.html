@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Pré-Natal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+    <style>
+        .modal { transition: opacity 0.2s ease-in-out; }
+        .tab-button { 
+            padding: 1rem 1.5rem; 
+            font-size: 0.75rem; 
+            text-transform: uppercase; 
+            font-weight: 800; 
+            transition: all 0.2s;
+            border-bottom: 3px solid transparent;
+            color: #94a3b8;
+        }
+        .tab-button.active { 
+            color: #4338ca; 
+            border-bottom-color: #6366f1; 
+        }
+        
+        .sort-header { cursor: pointer; user-select: none; transition: background 0.2s; }
+        .sort-header:hover { background-color: #f1f5f9; }
+        .sort-icon { font-size: 10px; margin-left: 4px; opacity: 0.6; }
+
+        /* TOOLTIP LATERAL */
+        .tooltip-container { position: relative; display: inline-block; }
+        
+        .custom-tooltip {
+            visibility: hidden;
+            position: absolute;
+            z-index: 99999;
+            top: -20px;
+            left: 105%; 
+            width: 300px;
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 16px;
+            border-radius: 12px;
+            box-shadow: 10px 10px 20px rgba(0, 0, 0, 0.3);
+            opacity: 0;
+            transition: opacity 0.2s, transform 0.2s;
+            pointer-events: none;
+            font-size: 11px;
+            transform: translateX(-10px);
+            border: 1px solid #334155;
+            line-height: 1.5;
+            white-space: normal;
+        }
+        
+        .custom-tooltip::after {
+            content: "";
+            position: absolute;
+            top: 25px;
+            right: 100%;
+            border-width: 8px;
+            border-style: solid;
+            border-color: transparent #0f172a transparent transparent;
+        }
+
+        .tooltip-container:hover .custom-tooltip {
+            visibility: visible;
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .no-overflow-restrict {
+            overflow: visible !important;
+        }
+        
+        table, thead, tbody, tr, td, th {
+            overflow: visible !important;
+        }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white; padding: 0; }
+            table { width: 100%; border-collapse: collapse; }
+            th, td { border: 1px solid #e2e8e0; padding: 6px; font-size: 9px; text-align: left; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-900 no-overflow-restrict">
+
+    <!-- Login -->
+    <div id="login-screen" class="fixed inset-0 z-[100] bg-slate-900 flex items-center justify-center p-6">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl p-10 text-center">
+            <div class="bg-indigo-600 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 text-white shadow-xl">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            </div>
+            <h1 class="text-2xl font-black text-slate-800 uppercase tracking-tighter mb-2">Acesso Restrito</h1>
+            <p class="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-8">Digite a senha para gerenciar</p>
+            
+            <form id="form-login" class="space-y-4">
+                <input type="password" id="login-pass" placeholder="Senha" class="w-full p-4 bg-slate-50 border border-slate-100 rounded-2xl text-center font-bold text-lg outline-none focus:ring-2 focus:ring-indigo-100" autofocus>
+                <div id="login-error" class="hidden text-rose-500 text-[10px] font-black uppercase tracking-tight">Senha incorreta.</div>
+                <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-indigo-700 shadow-lg">Entrar</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="dashboard" class="hidden no-overflow-restrict">
+        <header class="bg-white border-b sticky top-0 z-40 no-print">
+            <div class="max-w-[1400px] mx-auto px-6 py-4 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div class="bg-indigo-600 p-2 rounded-lg text-white">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+                    </div>
+                    <h2 class="text-lg font-black text-slate-800 uppercase tracking-tighter">Gestão Pré-Natal</h2>
+                </div>
+                <div class="flex items-center gap-4">
+                    <span id="db-status" class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Sincronizando...</span>
+                    <button onclick="window.location.reload()" class="text-slate-400 hover:text-rose-500 transition-colors font-bold text-[10px]">SAIR</button>
+                </div>
+            </div>
+        </header>
+
+        <nav class="bg-white border-b sticky top-[65px] z-30 no-print">
+            <div class="max-w-[1400px] mx-auto px-6 flex">
+                <button id="btn-tab-ativas" onclick="switchTab('ativas')" class="tab-button active">Gestantes Ativas</button>
+                <button id="btn-tab-historico" onclick="switchTab('historico')" class="tab-button">Desfechos</button>
+            </div>
+        </nav>
+
+        <main class="max-w-[1400px] mx-auto px-6 py-8 no-overflow-restrict">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 no-print">
+                <h3 class="text-2xl font-black text-slate-800" id="main-title">Acompanhamento</h3>
+                <div class="flex gap-2">
+                    <button onclick="window.print()" class="bg-slate-800 text-white px-5 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-slate-900 transition-colors">
+                        <span>Imprimir</span>
+                    </button>
+                    <button onclick="openAddModal()" class="bg-indigo-600 text-white px-5 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-indigo-700 shadow-lg transition-colors">
+                        <span>Nova Gestante</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-200 no-overflow-restrict">
+                <div class="no-overflow-restrict" style="min-height: 500px;">
+                    <table class="w-full text-left border-collapse no-overflow-restrict">
+                        <thead class="bg-slate-50 border-b no-overflow-restrict">
+                            <tr class="text-[10px] uppercase font-black text-slate-400 no-overflow-restrict">
+                                <th onclick="handleSort('nome')" class="sort-header px-6 py-4">Gestante <span id="sort-icon-nome" class="sort-icon">↕</span></th>
+                                <th onclick="handleSort('risco')" class="sort-header px-6 py-4">Risco <span id="sort-icon-risco" class="sort-icon">↕</span></th>
+                                <th onclick="handleSort('base')" class="sort-header px-6 py-4">Datas Base <span id="sort-icon-base" class="sort-icon">↕</span></th>
+                                <th onclick="handleSort('ig')" class="sort-header px-6 py-4">IG Atual <span id="sort-icon-ig" class="sort-icon">↕</span></th>
+                                <th onclick="handleSort('dpp')" class="sort-header px-6 py-4">DPP Estimada <span id="sort-icon-dpp" class="sort-icon">↕</span></th>
+                                <th id="th-desfecho" class="px-6 py-4 hidden">Desfecho</th>
+                                <th class="px-6 py-4 text-center no-print">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body" class="divide-y divide-slate-50 no-overflow-restrict"></tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Form -->
+    <div id="modal-gestante" class="modal opacity-0 pointer-events-none fixed inset-0 flex items-center justify-center z-[1000] no-print">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="closeModal()"></div>
+        <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl z-50 p-8 m-4 max-h-[90vh] overflow-y-auto relative">
+            <h3 class="text-xl font-black uppercase text-slate-800 mb-6" id="modal-title">Dados da Gestante</h3>
+            <form id="form-gestante" class="space-y-6">
+                <input type="hidden" id="g-id">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="md:col-span-2">
+                        <label class="text-[10px] font-black uppercase text-slate-400">Nome Completo</label>
+                        <input type="text" id="g-nome" class="w-full p-3 bg-slate-50 border rounded-xl outline-none uppercase font-bold" required>
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-black uppercase text-slate-400">Telefone</label>
+                        <input type="text" id="g-tel" class="w-full p-3 bg-slate-50 border rounded-xl outline-none" placeholder="(00) 00000-0000">
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-black uppercase text-slate-400">Classificação de Risco</label>
+                        <select id="g-risco" class="w-full p-3 bg-slate-50 border rounded-xl outline-none font-bold">
+                            <option value="Habitual">Habitual</option>
+                            <option value="alto risco">Alto Risco</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="bg-indigo-50 p-5 rounded-2xl border border-indigo-100">
+                    <h4 class="text-[10px] font-black uppercase text-indigo-400 mb-4 tracking-widest">Datas de Referência</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">DUM (Data Última Menstruação)</label>
+                            <input type="date" id="g-dum" class="w-full mt-1 p-2 border rounded-lg outline-none">
+                        </div>
+                        <div class="space-y-2">
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">USG (Data do Exame e Idade Fetal)</label>
+                            <div class="flex gap-2">
+                                <input type="date" id="g-usg-data" class="flex-1 p-2 border rounded-lg text-xs">
+                                <input type="number" id="g-usg-sem" placeholder="Sem" class="w-16 p-2 border rounded-lg text-xs">
+                                <input type="number" id="g-usg-dias" placeholder="Dias" class="w-16 p-2 border rounded-lg text-xs">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-emerald-50 p-5 rounded-2xl border border-emerald-100">
+                    <h4 class="text-[10px] font-black uppercase text-emerald-500 mb-4 tracking-widest">Exames e Testes Rápidos</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">Status dos Exames</label>
+                            <select id="g-testes" class="w-full mt-1 p-2 border rounded-lg text-xs font-bold outline-none">
+                                <option value="Não Iniciado">Não Iniciado</option>
+                                <option value="Solicitados">Solicitados</option>
+                                <option value="Parcialmente Coletado">Parcialmente Coletado</option>
+                                <option value="Resultados Pendentes">Resultados Pendentes</option>
+                                <option value="Exames em Dia">Exames em Dia / Completos</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">Testes Rápidos (HIV/Sífilis/Hep)</label>
+                            <input type="text" id="g-testes-obs" class="w-full mt-1 p-2 border rounded-lg text-xs" placeholder="Ex: Negativos, 1º Trimestre">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-sky-50 p-5 rounded-2xl border border-sky-100">
+                    <h4 class="text-[10px] font-black uppercase text-sky-500 mb-4 tracking-widest">Pré-Natal do Parceiro</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">Vínculo Parceiro</label>
+                            <select id="g-parceiro" class="w-full mt-1 p-2 border rounded-lg text-xs font-bold outline-none">
+                                <option value="Não Realizado">Não Realizado</option>
+                                <option value="Em Andamento">Em Andamento</option>
+                                <option value="Completo">Completo / Concluído</option>
+                                <option value="Recusado">Recusado pelo parceiro</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-500 uppercase">Nome / Observação Parceiro</label>
+                            <input type="text" id="g-parceiro-obs" class="w-full mt-1 p-2 border rounded-lg text-xs" placeholder="Nome do parceiro ou nota">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-rose-50 p-5 rounded-2xl border border-rose-100">
+                    <label class="text-[10px] font-black text-rose-600 uppercase">Finalização da Gestação</label>
+                    <div class="grid grid-cols-2 gap-4 mt-2">
+                        <div>
+                            <label class="text-[8px] font-bold text-rose-400 uppercase">Tipo</label>
+                            <select id="g-tipo-desfecho" class="w-full p-2 border rounded-lg text-xs outline-none">
+                                <option value="">Ativa</option>
+                                <option value="Parto">Parto</option>
+                                <option value="Aborto">Aborto</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[8px] font-bold text-rose-400 uppercase">Data do Desfecho</label>
+                            <input type="date" id="g-desfecho-data" class="w-full p-2 border rounded-lg text-xs outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="md:col-span-2">
+                    <label class="text-[10px] font-black uppercase text-slate-400">Observações Gerais / Condutas</label>
+                    <textarea id="g-obs" class="w-full mt-1 p-3 bg-slate-50 border rounded-xl text-xs h-24 outline-none focus:ring-2 focus:ring-indigo-100"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-3 pt-6 border-t">
+                    <button type="button" onclick="closeModal()" class="px-6 py-3 font-bold text-slate-400 hover:text-slate-600">Cancelar</button>
+                    <button type="submit" class="px-10 py-3 bg-indigo-600 text-white rounded-xl font-bold shadow-lg hover:bg-indigo-700 transition-all">Salvar Ficha</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Confirmação Exclusão -->
+    <div id="modal-delete" class="modal opacity-0 pointer-events-none fixed inset-0 flex items-center justify-center z-[2000] no-print">
+        <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-md"></div>
+        <div class="bg-white p-8 rounded-3xl max-w-sm w-full z-50 text-center shadow-2xl">
+            <div class="w-16 h-16 bg-pink-100 text-pink-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+            </div>
+            <h4 class="text-lg font-black text-slate-800 uppercase mb-2">Excluir Registro?</h4>
+            <p id="delete-name" class="text-slate-500 font-bold text-xs mb-1 uppercase tracking-tighter"></p>
+            <p class="text-slate-400 text-[10px] mb-6 uppercase">Esta ação não pode ser desfeita.</p>
+            <div class="flex gap-3">
+                <button onclick="closeDeleteModal()" class="flex-1 py-3 font-bold text-slate-400">Manter</button>
+                <button onclick="executeDelete()" class="flex-1 py-3 bg-pink-500 text-white rounded-xl font-bold shadow-lg hover:bg-pink-600">Excluir</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const _k = ["AIzaSy", "B9o4S0D", "eaasTHL", "hUoixJS", "ngmIrj4", "oXfus"];
+        const firebaseConfig = { apiKey: _k.join(''), authDomain: "meu-teste-site.firebaseapp.com", projectId: "meu-teste-site", storageBucket: "meu-teste-site.firebasestorage.app", messagingSenderId: "420372494451", appId: "1:420372494451:web:b5c9306f035818dded5206" };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const COL = "pacientes_producao";
+        
+        let cache = [];
+        let currentTab = 'ativas';
+        let sortField = 'ig'; 
+        let sortAsc = false; 
+        let deletingId = null;
+
+        document.getElementById('form-login').onsubmit = (e) => {
+            e.preventDefault();
+            if (document.getElementById('login-pass').value === 'AB123') {
+                document.getElementById('login-screen').classList.add('hidden');
+                document.getElementById('dashboard').classList.remove('hidden');
+                loadData();
+            } else {
+                document.getElementById('login-error').classList.remove('hidden');
+            }
+        };
+
+        function loadData() {
+            firebase.auth().signInAnonymously().then(() => {
+                db.collection(COL).onSnapshot(snap => {
+                    cache = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    const statusEl = document.getElementById('db-status');
+                    if (statusEl) statusEl.innerText = "Conectado";
+                    render();
+                });
+            });
+        }
+
+        function calcular(item, dataRefInput = null) {
+            const hoje = dataRefInput ? new Date(dataRefInput + 'T12:00:00') : new Date();
+            let res = { igDum: "-", dppDum: "-", igUsg: "-", dppUsg: "-", totalDias: 0, dppTimeStamp: 0, baseTimeStamp: 0, usgOriginal: "" };
+
+            if (item.dum) {
+                const d = new Date(item.dum + 'T12:00:00');
+                const diff = Math.floor((hoje - d) / 86400000);
+                res.igDum = `${Math.floor(diff/7)}s ${diff%7}d`;
+                const dppD = new Date(d.getTime() + (280 * 86400000));
+                res.dppDum = dppD.toLocaleDateString('pt-BR');
+                res.totalDias = diff;
+                res.dppTimeStamp = dppD.getTime();
+                res.baseTimeStamp = d.getTime();
+            }
+
+            if (item.usg_data && item.usg_sem !== undefined) {
+                const dU = new Date(item.usg_data + 'T12:00:00');
+                const semU = parseInt(item.usg_sem);
+                const diasU = parseInt(item.usg_dias || 0);
+                res.usgOriginal = `(${semU}s ${diasU}d)`;
+                
+                const totalU = (semU * 7) + diasU;
+                const diff = Math.floor((hoje - dU) / 86400000);
+                const atual = totalU + diff;
+                res.igUsg = `${Math.floor(atual/7)}s ${atual%7}d`;
+                const dppD = new Date(dU.getTime() + ((280 - totalU) * 86400000));
+                res.dppUsg = dppD.toLocaleDateString('pt-BR');
+                res.totalDias = atual; 
+                res.dppTimeStamp = dppD.getTime();
+                res.baseTimeStamp = dU.getTime();
+            }
+            return res;
+        }
+
+        function handleSort(field) {
+            if (sortField === field) sortAsc = !sortAsc;
+            else { sortField = field; sortAsc = true; }
+            render();
+        }
+
+        function render() {
+            const tbody = document.getElementById('table-body');
+            const isH = currentTab === 'historico';
+            
+            document.getElementById('btn-tab-ativas').classList.toggle('active', !isH);
+            document.getElementById('btn-tab-historico').classList.toggle('active', isH);
+            document.getElementById('th-desfecho').classList.toggle('hidden', !isH);
+
+            ['nome', 'ig', 'risco', 'base', 'dpp'].forEach(f => {
+                const el = document.getElementById(`sort-icon-${f}`);
+                if (el) el.innerText = sortField === f ? (sortAsc ? '↑' : '↓') : '↕';
+            });
+
+            let filtrados = cache.filter(g => isH ? g.desfecho_data : !g.desfecho_data);
+            
+            filtrados.sort((a, b) => {
+                let vA, vB;
+                const calcA = calcular(a);
+                const calcB = calcular(b);
+                if (sortField === 'nome') { vA = (a.nome || '').toLowerCase(); vB = (b.nome || '').toLowerCase(); }
+                else if (sortField === 'risco') { vA = a.risco === 'alto risco' ? 1 : 0; vB = b.risco === 'alto risco' ? 1 : 0; }
+                else if (sortField === 'base') { vA = calcA.baseTimeStamp; vB = calcB.baseTimeStamp; }
+                else if (sortField === 'dpp') { vA = calcA.dppTimeStamp; vB = calcB.dppTimeStamp; }
+                else { vA = calcA.totalDias; vB = calcB.totalDias; }
+                
+                if (vA < vB) return sortAsc ? -1 : 1;
+                if (vA > vB) return sortAsc ? 1 : -1;
+                return 0;
+            });
+
+            tbody.innerHTML = filtrados.map(g => {
+                const d = calcular(g, isH ? g.desfecho_data : null);
+                return `
+                    <tr class="hover:bg-slate-50 transition-all border-b border-slate-100">
+                        <td class="px-6 py-4">
+                            <div class="tooltip-container">
+                                <div class="font-bold text-slate-800 uppercase text-xs mb-0.5 cursor-help underline decoration-dotted decoration-slate-300">${g.nome || 'NÃO INFORMADO'}</div>
+                                <div class="text-[9px] text-slate-400 font-bold tracking-wide">${g.telefone || '(SEM TELEFONE)'}</div>
+                                <div class="custom-tooltip">
+                                    <div class="mb-2 pb-2 border-b border-slate-700">
+                                        <b class="text-emerald-400 uppercase tracking-widest text-[9px]">Exames & Testes Rápidos</b><br>
+                                        <span class="text-white font-bold">${g.testes_status || 'Não Iniciado'}</span><br>
+                                        <span class="text-[10px] text-slate-400 italic">${g.testes_obs || 'Sem observações.'}</span>
+                                    </div>
+                                    <div class="mb-2 pb-2 border-b border-slate-700">
+                                        <b class="text-sky-400 uppercase tracking-widest text-[9px]">Pré-Natal Parceiro</b><br>
+                                        <span class="text-white font-bold">${g.parceiro_status || 'Não Realizado'}</span><br>
+                                        <span class="text-[10px] text-slate-400 italic">${g.parceiro_obs || 'Sem observações.'}</span>
+                                    </div>
+                                    <div>
+                                        <b class="text-indigo-400 uppercase tracking-widest text-[9px]">Notas de Conduta</b><br>
+                                        <span class="text-slate-200">${g.observacoes || 'Nenhuma nota registrada.'}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <span class="px-2 py-1 rounded text-[8px] font-black uppercase ${g.risco === 'alto risco' ? 'bg-rose-100 text-rose-600 border-rose-200' : 'bg-emerald-100 text-emerald-600 border-emerald-200'} border">
+                                ${g.risco || 'Habitual'}
+                            </span>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="flex flex-col gap-0.5 text-[9px]">
+                                <div class="flex items-center gap-1 text-slate-400"><span>DUM:</span><b class="text-slate-600">${g.dum ? new Date(g.dum + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}</b></div>
+                                <div class="flex items-center gap-1 text-slate-400"><span>USG:</span><b class="text-slate-600">${g.usg_data ? new Date(g.usg_data + 'T12:00:00').toLocaleDateString('pt-BR') : '-'} <span class="text-[8px] opacity-70">${d.usgOriginal}</span></b></div>
+                            </div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="text-[9px] text-slate-400">DUM: <span class="font-bold text-slate-700">${d.igDum}</span></div>
+                            <div class="text-[9px] text-indigo-400">USG: <span class="font-black text-indigo-600">${d.igUsg}</span></div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="text-[9px] text-slate-400">DUM: <span class="font-bold text-slate-700">${d.dppDum}</span></div>
+                            <div class="text-[9px] text-indigo-400">USG: <span class="font-black text-indigo-600">${d.dppUsg}</span></div>
+                        </td>
+                        ${isH ? `<td class="px-6 py-4 text-[10px]"><b class="text-rose-500 uppercase">${g.tipo_desfecho || 'OUTRO'}</b><br>${g.desfecho_data ? new Date(g.desfecho_data + 'T12:00:00').toLocaleDateString() : ''}</td>` : ''}
+                        <td class="px-6 py-4 text-center no-print whitespace-nowrap">
+                            <button onclick="openEditModal('${g.id}')" class="bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-lg text-[9px] font-black hover:bg-indigo-600 hover:text-white transition-all mr-1">EDITAR</button>
+                            <button onclick="confirmDelete('${g.id}', '${g.nome.replace(/'/g, "\\'")}')" class="bg-pink-50 text-pink-500 px-3 py-1.5 rounded-lg text-[9px] font-black hover:bg-pink-500 hover:text-white transition-all">EXCLUIR</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function switchTab(t) { currentTab = t; render(); }
+        
+        function toggleModal(s) { 
+            const m = document.getElementById('modal-gestante'); 
+            if(m) { 
+                m.style.opacity = s ? "1" : "0"; 
+                m.style.pointerEvents = s ? "auto" : "none"; 
+            } 
+        }
+
+        function closeModal() { toggleModal(false); }
+
+        function openAddModal() { 
+            document.getElementById('form-gestante').reset(); 
+            document.getElementById('g-id').value = ""; 
+            document.getElementById('modal-title').innerText = "Nova Gestante";
+            toggleModal(true); 
+        }
+        
+        function openEditModal(id) {
+            const g = cache.find(x => x.id === id);
+            if (!g) return;
+            document.getElementById('g-id').value = g.id;
+            document.getElementById('g-nome').value = g.nome || "";
+            document.getElementById('g-tel').value = g.telefone || "";
+            document.getElementById('g-risco').value = g.risco || "Habitual";
+            document.getElementById('g-dum').value = g.dum || "";
+            document.getElementById('g-usg-data').value = g.usg_data || "";
+            document.getElementById('g-usg-sem').value = g.usg_sem || "";
+            document.getElementById('g-usg-dias').value = g.usg_dias || 0;
+            document.getElementById('g-testes').value = g.testes_status || "Não Iniciado";
+            document.getElementById('g-testes-obs').value = g.testes_obs || "";
+            document.getElementById('g-parceiro').value = g.parceiro_status || "Não Realizado";
+            document.getElementById('g-parceiro-obs').value = g.parceiro_obs || "";
+            document.getElementById('g-tipo-desfecho').value = g.tipo_desfecho || "";
+            document.getElementById('g-desfecho-data').value = g.desfecho_data || "";
+            document.getElementById('g-obs').value = g.observacoes || "";
+            document.getElementById('modal-title').innerText = "Editar Gestante";
+            toggleModal(true);
+        }
+
+        function confirmDelete(id, nome) {
+            deletingId = id;
+            document.getElementById('delete-name').innerText = nome || 'REGISTRO SEM NOME';
+            const md = document.getElementById('modal-delete');
+            md.style.opacity = "1";
+            md.style.pointerEvents = "auto";
+        }
+
+        function closeDeleteModal() {
+            document.getElementById('modal-delete').style.opacity = "0";
+            document.getElementById('modal-delete').style.pointerEvents = "none";
+            deletingId = null;
+        }
+
+        async function executeDelete() {
+            if(!deletingId) return;
+            await db.collection(COL).doc(deletingId).delete();
+            closeDeleteModal();
+        }
+
+        document.getElementById('form-gestante').onsubmit = async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('g-id').value;
+            const data = {
+                nome: document.getElementById('g-nome').value.toUpperCase().trim(),
+                telefone: document.getElementById('g-tel').value,
+                risco: document.getElementById('g-risco').value,
+                dum: document.getElementById('g-dum').value,
+                usg_data: document.getElementById('g-usg-data').value,
+                usg_sem: document.getElementById('g-usg-sem').value,
+                usg_dias: document.getElementById('g-usg-dias').value || 0,
+                testes_status: document.getElementById('g-testes').value,
+                testes_obs: document.getElementById('g-testes-obs').value,
+                parceiro_status: document.getElementById('g-parceiro').value,
+                parceiro_obs: document.getElementById('g-parceiro-obs').value,
+                tipo_desfecho: document.getElementById('g-tipo-desfecho').value,
+                desfecho_data: document.getElementById('g-desfecho-data').value,
+                observacoes: document.getElementById('g-obs').value
+            };
+            if(id) await db.collection(COL).doc(id).update(data);
+            else await db.collection(COL).add(data);
+            closeModal();
+        };
+    </script>
+</body>
+</html>
